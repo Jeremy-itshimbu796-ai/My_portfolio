@@ -3,8 +3,9 @@
    Chaque section est une salle derrière une porte numérotée.
    Ordinateur : on avance avec la molette (en bas de la salle), les
    flèches ← →, le bouton « Salle suivante » ou la barre d'étapes.
-   Mobile : la page défile normalement et le couloir avance avec
-   elle (faire défiler = marcher) — fiable et léger au doigt.
+   Mobile : des salles plein écran qu'on fait glisser ← → (défilement
+   natif du téléphone), chacune ouverte par une vraie image de la
+   galerie 3D ; on fait défiler vers le bas pour lire la salle.
    Le mode classique (page qui défile, sans décor) reste disponible.
    ═══════════════════════════════════════════════════════════ */
 (function () {
@@ -169,6 +170,14 @@
 
   function go(i, el) {
     i = Math.max(0, Math.min(rooms.length - 1, i));
+    if (swiping()) {
+      main.scrollTo({ left: i * main.clientWidth, behavior: reduce ? 'auto' : 'smooth' });
+      if (el) setTimeout(function () {
+        var r = rooms[i];
+        r.scrollTo({ top: Math.max(0, el.getBoundingClientRect().top - r.getBoundingClientRect().top + r.scrollTop - 80), behavior: reduce ? 'auto' : 'smooth' });
+      }, 450);
+      return;
+    }
     if (walking()) {
       var t = el || rooms[i];
       window.scrollTo({ top: t.getBoundingClientRect().top + window.scrollY - 64, behavior: reduce ? 'auto' : 'smooth' });
@@ -206,7 +215,47 @@
   /* ─── Commandes : molette, clavier, glisser, liens ───── */
   function on() { return root.classList.contains('corridor'); }        // couloir par salles (ordinateur)
   function walking() { return root.classList.contains('corridor-walk'); } // marche au défilement (mobile)
-  function active() { return on() || walking(); }
+  function swiping() { return root.classList.contains('corridor-swipe'); } // salles à glisser (mobile)
+  function active() { return on() || walking() || swiping(); }
+
+  /* ─── Mobile : salles à glisser ──────────────────────── */
+  var covers = [], sTick = false;
+  function theme() { return root.getAttribute('data-theme') === 'light' ? 'light' : 'dark'; }
+  function buildCovers() {
+    if (covers.length) return;
+    covers = rooms.map(function (r, i) {
+      var c = document.createElement('div');
+      c.className = 'room-cover'; c.setAttribute('aria-hidden', 'true');
+      c.innerHTML = '<div class="rc-img"></div><div class="rc-txt"><span class="rc-n">' + pad(i) + '</span><span class="rc-t">' + (NAMES[r.id] || r.id) + '</span></div>';
+      r.insertBefore(c, r.firstChild);
+      return c;
+    });
+  }
+  function paintCovers() { // seulement la salle visible et ses voisines (chargement léger)
+    covers.forEach(function (c, i) {
+      var img = c.firstChild, want = Math.abs(i - k) <= 1 ? 'url(img/rooms/' + theme() + '-' + i + '.webp)' : '';
+      if (want && img.dataset.src !== want) { img.style.backgroundImage = want; img.dataset.src = want; }
+    });
+  }
+  function swipeSync() {
+    sTick = false;
+    if (!swiping()) return;
+    var i = Math.round(main.scrollLeft / Math.max(main.clientWidth, 1));
+    i = Math.max(0, Math.min(rooms.length - 1, i));
+    if (i !== k) {
+      if (k >= 0) { hint.classList.add('gone'); store2('swipeHint', '1'); }
+      k = i; updateUI(); paintCovers();
+      rooms[i].classList.add('seen');
+    }
+  }
+  main.addEventListener('scroll', function () {
+    if (swiping() && !sTick) { sTick = true; requestAnimationFrame(swipeSync); }
+  }, { passive: true });
+  window.addEventListener('resize', function () {
+    if (swiping() && k >= 0) main.scrollLeft = k * main.clientWidth;
+  });
+  function store2(key, v) { try { if (v == null) return localStorage.getItem(key); localStorage.setItem(key, v); } catch (e) { return null; } }
+  new MutationObserver(paintCovers).observe(root, { attributes: true, attributeFilter: ['data-theme'] });
 
   // mode marche : la position de défilement fait avancer la caméra dans le couloir
   var wTick = false;
@@ -263,11 +312,11 @@
 
   // les liens internes (#projects, #contact…) mènent à la bonne salle
   document.addEventListener('click', function (e) {
-    if (!on()) return;
+    if (!on() && !swiping()) return;
     var a = e.target.closest && e.target.closest('a[href^="#"]');
     if (!a) return;
     var id = a.getAttribute('href').slice(1);
-    if (id === 'main') { e.preventDefault(); focusRoom(); return; }
+    if (id === 'main') { e.preventDefault(); if (on()) focusRoom(); return; }
     var tgt = id ? document.getElementById(id) : rooms[0];
     var room = tgt && roomOf(tgt);
     if (!room) return;
@@ -296,10 +345,19 @@
   function enter(save) {
     if (save) store('corridor');
     pressed(true);
-    if (lite()) { // mobile : marche au défilement
-      root.classList.add('corridor-walk');
-      hint.innerHTML = '<i class="fas fa-person-walking" aria-hidden="true"></i> Faites défiler pour avancer dans le couloir';
-      k = -1; walkFrame();
+    if (lite()) { // mobile : salles plein écran à glisser
+      var idx0 = 0, y0 = window.scrollY;
+      rooms.forEach(function (r, i) { if (r.offsetTop - 200 <= y0) idx0 = i; });
+      if (location.hash) { var t0 = document.getElementById(location.hash.slice(1)); var r0 = t0 && roomOf(t0); if (r0) idx0 = rooms.indexOf(r0); }
+      buildCovers();
+      root.classList.add('corridor-swipe');
+      window.scrollTo({ top: 0, behavior: 'instant' });
+      if (hdr) { hdr.classList.add('sc'); hdr.classList.remove('hide'); }
+      hint.innerHTML = '<i class="fas fa-hand-pointer" aria-hidden="true"></i> Glissez <b>←&nbsp;→</b> pour changer de salle';
+      if (store2('swipeHint')) hint.classList.add('gone');
+      k = -1;
+      main.scrollLeft = idx0 * main.clientWidth;
+      swipeSync();
       return;
     }
     hint.innerHTML = '<i class="fas fa-gamepad" aria-hidden="true"></i> Molette, flèches <kbd>←</kbd> <kbd>→</kbd> ou « Salle suivante »';
@@ -316,6 +374,12 @@
     if (save) store('classic');
     pressed(false);
     if (walking()) { root.classList.remove('corridor-walk'); return; }
+    if (swiping()) {
+      var cur0 = rooms[Math.max(k, 0)];
+      root.classList.remove('corridor-swipe');
+      window.scrollTo({ top: cur0.offsetTop - 64, behavior: 'instant' });
+      return;
+    }
     var cur = rooms[k];
     root.classList.remove('corridor');
     rooms.forEach(function (r) { r.classList.remove('on', 'in-f', 'in-b', 'out-f', 'out-b'); });

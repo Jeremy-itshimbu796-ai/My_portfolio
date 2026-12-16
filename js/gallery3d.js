@@ -8,12 +8,13 @@
 (function () {
   'use strict';
 
-  window.Gallery3D = function (host, names) {
+  window.Gallery3D = function (host, names, opts) {
+    opts = opts || {};
     var THREE = window.THREE;
     var N = names.length, SP = 12, W = 7, H = 3.6, DOOR_W = 3.2, DOOR_H = 2.85, L = N * SP + 6;
     var renderer;
     try {
-      renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+      renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance', preserveDrawingBuffer: !!opts.preserve });
     } catch (e) { return null; }
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.75));
     renderer.outputEncoding = THREE.sRGBEncoding;
@@ -23,7 +24,7 @@
     var maxAniso = renderer.capabilities.getMaxAnisotropy();
 
     var scene = new THREE.Scene();
-    var camera = new THREE.PerspectiveCamera(62, 1, 0.1, 140);
+    var camera = new THREE.PerspectiveCamera(opts.fov || 62, 1, 0.1, 140);
     scene.fog = new THREE.Fog(0x000000, 10, 46);
 
     /* ─── Palettes clair / sombre ─────────────────────────── */
