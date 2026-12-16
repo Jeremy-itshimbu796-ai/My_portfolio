@@ -1,9 +1,11 @@
 /* ═══════════════════════════════════════════════════════════
    Mode exploration — le portfolio comme un couloir de jeu vidéo
    Chaque section est une salle derrière une porte numérotée.
-   On avance avec la molette (en bas de la salle), les flèches
-   ← →, un glissement du doigt, le menu ou la barre d'étapes.
-   Le mode classique (page qui défile) reste disponible.
+   Ordinateur : on avance avec la molette (en bas de la salle), les
+   flèches ← →, le bouton « Salle suivante » ou la barre d'étapes.
+   Mobile : la page défile normalement et le couloir avance avec
+   elle (faire défiler = marcher) — fiable et léger au doigt.
+   Le mode classique (page qui défile, sans décor) reste disponible.
    ═══════════════════════════════════════════════════════════ */
 (function () {
   'use strict';
@@ -25,7 +27,9 @@
     if (!lite() && on()) loadGallery();
   }
   syncLite();
-  if (liteMQ.addEventListener) liteMQ.addEventListener('change', syncLite);
+  // rotation / redimensionnement : on bascule entre couloir (ordinateur) et marche (mobile)
+  function onLiteChange() { var was = active(); if (was) exit(false); syncLite(); if (was) enter(false); }
+  if (liteMQ.addEventListener) liteMQ.addEventListener('change', onLiteChange);
   var D = 1600;              // distance entre deux portes
   var k = 0, cam = 0, busy = false;
   var hdr = document.getElementById('hdr');
@@ -112,6 +116,14 @@
   hint.innerHTML = '<i class="fas fa-gamepad" aria-hidden="true"></i> Molette, flèches <kbd>←</kbd> <kbd>→</kbd> ou glisser pour avancer';
   document.body.appendChild(hint);
   var stepBtns = hud.querySelectorAll('[data-room]');
+  rooms.forEach(function (r, i) {
+    if (i === rooms.length - 1) return;
+    var n = document.createElement('div');
+    n.className = 'room-next';
+    n.innerHTML = '<button type="button"><span>Salle suivante</span><b>' + pad(i + 1) + ' · ' + (NAMES[rooms[i + 1].id] || rooms[i + 1].id) + '</b><i class="fas fa-arrow-right" aria-hidden="true"></i></button>';
+    n.querySelector('button').addEventListener('click', function () { go(i + 1); });
+    r.appendChild(n);
+  });
 
   hud.addEventListener('click', function (e) {
     var b = e.target.closest('button'); if (!b) return;
@@ -120,6 +132,7 @@
   });
 
   function updateUI() {
+    if (k < 0) return;
     stepBtns.forEach(function (b, i) {
       b.classList.toggle('on', i === k);
       b.classList.toggle('done', i < k);
@@ -155,8 +168,13 @@
   }
 
   function go(i, el) {
-    if (!on()) return;
     i = Math.max(0, Math.min(rooms.length - 1, i));
+    if (walking()) {
+      var t = el || rooms[i];
+      window.scrollTo({ top: t.getBoundingClientRect().top + window.scrollY - 64, behavior: reduce ? 'auto' : 'smooth' });
+      return;
+    }
+    if (!on()) return;
     if (i === k) { if (el) reach(el); return; }
     if (busy) return;
     busy = true; hint.classList.add('gone');
@@ -186,7 +204,26 @@
   }
 
   /* ─── Commandes : molette, clavier, glisser, liens ───── */
-  function on() { return root.classList.contains('corridor'); }
+  function on() { return root.classList.contains('corridor'); }        // couloir par salles (ordinateur)
+  function walking() { return root.classList.contains('corridor-walk'); } // marche au défilement (mobile)
+  function active() { return on() || walking(); }
+
+  // mode marche : la position de défilement fait avancer la caméra dans le couloir
+  var wTick = false;
+  function walkFrame() {
+    wTick = false;
+    if (!walking()) return;
+    var y = window.scrollY + innerHeight * .45, i = 0;
+    for (var j = 0; j < rooms.length; j++) if (rooms[j].offsetTop <= y) i = j;
+    var r = rooms[i], f = Math.min(Math.max((y - r.offsetTop) / r.offsetHeight, 0), 1);
+    cam = (i + f) * D; paintScene();
+    if (i !== k) { k = i; updateUI(); }
+    if (window.scrollY > 160) hint.classList.add('gone');
+  }
+  window.addEventListener('scroll', function () {
+    if (walking() && !wTick) { wTick = true; requestAnimationFrame(walkFrame); }
+  }, { passive: true });
+  window.addEventListener('resize', function () { if (walking()) walkFrame(); });
   var acc = 0, accT = 0;
   window.addEventListener('wheel', function (e) {
     if (!on() || e.ctrlKey) return;
@@ -250,7 +287,22 @@
 
   /* ─── Entrée / sortie du mode exploration ────────────── */
   var gBtn = document.getElementById('gBtn');
+  function pressed(p) {
+    if (!gBtn) return;
+    gBtn.setAttribute('aria-pressed', String(p));
+    gBtn.setAttribute('aria-label', p ? 'Passer en mode classique (sans décor)' : 'Passer en mode exploration (couloir)');
+    gBtn.title = p ? 'Mode classique' : 'Mode exploration';
+  }
   function enter(save) {
+    if (save) store('corridor');
+    pressed(true);
+    if (lite()) { // mobile : marche au défilement
+      root.classList.add('corridor-walk');
+      hint.innerHTML = '<i class="fas fa-person-walking" aria-hidden="true"></i> Faites défiler pour avancer dans le couloir';
+      k = -1; walkFrame();
+      return;
+    }
+    hint.innerHTML = '<i class="fas fa-gamepad" aria-hidden="true"></i> Molette, flèches <kbd>←</kbd> <kbd>→</kbd> ou « Salle suivante »';
     var y = window.scrollY, idx = 0;
     rooms.forEach(function (r, i) { if (r.offsetTop - 200 <= y) idx = i; });
     if (location.hash) { var t = document.getElementById(location.hash.slice(1)); var rm = t && roomOf(t); if (rm) idx = rooms.indexOf(rm); }
@@ -258,22 +310,21 @@
     window.scrollTo({ top: 0, behavior: 'instant' });
     k = idx; show(k); cam = k * D; paintScene(); updateUI();
     if (hdr) { hdr.classList.add('sc'); hdr.classList.remove('hide'); }
-    if (gBtn) { gBtn.setAttribute('aria-pressed', 'true'); gBtn.setAttribute('aria-label', 'Passer en mode classique (page qui défile)'); gBtn.title = 'Mode classique'; }
     syncLite();
-    if (save) store('corridor');
   }
   function exit(save) {
+    if (save) store('classic');
+    pressed(false);
+    if (walking()) { root.classList.remove('corridor-walk'); return; }
     var cur = rooms[k];
     root.classList.remove('corridor');
     rooms.forEach(function (r) { r.classList.remove('on', 'in-f', 'in-b', 'out-f', 'out-b'); });
     window.scrollTo({ top: cur.offsetTop - 70, behavior: 'instant' });
-    if (gBtn) { gBtn.setAttribute('aria-pressed', 'false'); gBtn.setAttribute('aria-label', 'Passer en mode exploration (couloir)'); gBtn.title = 'Mode exploration'; }
     if (g) g.setActive(false);
-    if (save) store('classic');
   }
-  if (gBtn) gBtn.addEventListener('click', function () { on() ? exit(true) : enter(true); });
+  if (gBtn) gBtn.addEventListener('click', function () { active() ? exit(true) : enter(true); });
 
   var pref = store();
   if (pref ? pref === 'corridor' : !reduce) enter(false);
-  else if (gBtn) { gBtn.setAttribute('aria-pressed', 'false'); gBtn.setAttribute('aria-label', 'Passer en mode exploration (couloir)'); gBtn.title = 'Mode exploration'; }
+  else pressed(false);
 })();
