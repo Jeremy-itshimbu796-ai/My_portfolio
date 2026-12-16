@@ -171,6 +171,11 @@
   function go(i, el) {
     i = Math.max(0, Math.min(rooms.length - 1, i));
     if (swiping()) {
+      if (i === k) { // déjà dans cette salle : on remonte en haut (ou jusqu'à l'élément visé)
+        var rr = rooms[i];
+        rr.scrollTo({ top: el ? Math.max(0, el.getBoundingClientRect().top - rr.getBoundingClientRect().top + rr.scrollTop - 80) : 0, behavior: reduce ? 'auto' : 'smooth' });
+        return;
+      }
       main.scrollTo({ left: i * main.clientWidth, behavior: reduce ? 'auto' : 'smooth' });
       if (el) setTimeout(function () {
         var r = rooms[i];
@@ -184,7 +189,10 @@
       return;
     }
     if (!on()) return;
-    if (i === k) { if (el) reach(el); return; }
+    if (i === k) { // déjà dans cette salle (ex. « Travaillons ensemble » en bas de Contact)
+      if (el) reach(el); else rooms[k].scrollTo({ top: 0, behavior: reduce ? 'auto' : 'smooth' });
+      return;
+    }
     if (busy) return;
     busy = true; hint.classList.add('gone');
     var dir = i > k ? 1 : -1, out = rooms[k], inn = rooms[i], span = Math.abs(i - k);
